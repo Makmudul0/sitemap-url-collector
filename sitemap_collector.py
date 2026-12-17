@@ -6,6 +6,7 @@ points to other sitemaps). Only the standard library is used.
 
 import argparse
 import csv
+import gzip
 import sys
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -16,7 +17,11 @@ HEADERS = {"User-Agent": "Mozilla/5.0 (sitemap-url-collector)"}
 def fetch(url):
     req = urllib.request.Request(url, headers=HEADERS)
     with urllib.request.urlopen(req, timeout=30) as resp:
-        return resp.read()
+        data = resp.read()
+    # many big sites publish .xml.gz sitemaps
+    if data[:2] == b"\x1f\x8b":
+        data = gzip.decompress(data)
+    return data
 
 
 def local(tag):
@@ -37,7 +42,12 @@ def collect(url, seen_sitemaps, rows, max_sitemaps):
     seen_sitemaps.add(url)
     print("reading", url)
 
-    root = ET.fromstring(fetch(url))
+    try:
+        root = ET.fromstring(fetch(url))
+    except Exception as e:
+        # one broken child sitemap should not kill the whole run
+        print("skip", url, "-", e, file=sys.stderr)
+        return
     kind = local(root.tag)
 
     if kind == "sitemapindex":
